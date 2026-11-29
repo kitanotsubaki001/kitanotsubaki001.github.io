@@ -37,7 +37,8 @@
   .spacer{flex:1}
   .model-pick{
     appearance:none;border:1px solid var(--line);background:#fff;color:var(--text);
-    font-size:12.5px;padding:7px 28px 7px 11px;border-radius:10px;cursor:pointer;
+    font-size:12.5px;padding:7px 28px 7px 11px;border-radius:10px;cursor:text;outline:0;
+    font-family:ui-monospace,Consolas,monospace;
     max-width:46vw;text-overflow:ellipsis;
     background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%237b7590' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
     background-repeat:no-repeat;background-position:right 10px center;
@@ -128,6 +129,7 @@
   .sheet input{width:100%;border:1px solid var(--line);border-radius:11px;padding:11px 13px;font-size:14px;
     outline:0;font-family:ui-monospace,Consolas,monospace}
   .sheet input:focus{border-color:#c9bdf9}
+  .sheet .field-label{font-size:12px;font-weight:700;color:#6b6588;margin:14px 0 6px}
   .sheet .acts{display:flex;gap:9px;margin-top:16px}
   .btn{flex:1;border:0;border-radius:11px;padding:11px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit}
   .btn.primary{background:linear-gradient(135deg,#6c5ce7,#4aa8ff);color:#fff;box-shadow:0 5px 16px rgba(108,92,231,.3)}
@@ -146,7 +148,8 @@
   <div class="logo"></div>
   <div class="brand">Gemini<small>老娘搭的</small></div>
   <div class="spacer"></div>
-  <select id="model" class="model-pick" title="选模型"></select>
+  <input id="model" class="model-pick" list="modelList" title="模型 ID（可直接改）" spellcheck="false" autocomplete="off">
+  <datalist id="modelList"></datalist>
   <button class="icon-btn" id="btnKey" title="设置 API Key">🔑</button>
   <button class="icon-btn" id="btnClear" title="清空对话">🗑</button>
 </header>
@@ -169,14 +172,17 @@
 
 <div class="mask" id="keyMask">
   <div class="sheet">
-    <h3>先喂老娘一把钥匙 🔑</h3>
+    <h3>先喂老娘两样东西 🔑</h3>
     <p class="desc">
-      这个页面直连 <b>OpenRouter</b>（国内能开，不用梯子）。<br>
-      去 <a class="link" href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a> 注册个账号（邮箱就行，不用 Google），
-      充 5 美元（约 36 块，支付宝扫码），然后创建一把 Key 粘进来。<br>
-      Key 只存在你这台设备的浏览器里，老娘看不到。
+      这个页面是<b>纯前端</b>的，直连任何「OpenAI 兼容」的 AI 接口，国内不用梯子。<br>
+      ① <b>OpenRouter</b>：去 <a class="link" href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a> 注册（邮箱就行），充 5 美元，创建 Key。<br>
+      ② <b>国内中转站</b>：注册后看它文档里的「接口地址」和「Key」，充 10 块就能玩，更便宜。<br>
+      下面地址留空就用 OpenRouter。Key 只存在你这台设备的浏览器里，老娘看不到。
     </p>
-    <input id="keyInput" type="password" placeholder="sk-or-v1-..." autocomplete="off" spellcheck="false">
+    <div class="field-label">接口地址（Base URL）</div>
+    <input id="baseInput" type="text" placeholder="https://openrouter.ai/api/v1" autocomplete="off" spellcheck="false">
+    <div class="field-label">API Key</div>
+    <input id="keyInput" type="password" placeholder="sk-..." autocomplete="off" spellcheck="false">
     <div class="acts">
       <button class="btn ghost" id="keyCancel">先不弄</button>
       <button class="btn primary" id="keySave">保存</button>
@@ -192,6 +198,8 @@
   var LS_KEY = "gemini_chat_key_v1";
   var LS_MODEL = "gemini_chat_model_v1";
   var LS_HIST = "gemini_chat_hist_v1";
+  var LS_BASE = "gemini_chat_base_v1";
+  var DEFAULT_BASE = "https://openrouter.ai/api/v1";
 
   var MODELS = [
     {id:"google/gemini-3.8-flash",       name:"Gemini 3.8 Flash · 日常首选"},
@@ -208,6 +216,7 @@
 
   var state = {
     key: localStorage.getItem(LS_KEY) || "",
+    base: localStorage.getItem(LS_BASE) || DEFAULT_BASE,
     model: localStorage.getItem(LS_MODEL) || MODELS[0].id,
     hist: [],
     pending: [],
@@ -216,13 +225,14 @@
   try { state.hist = JSON.parse(localStorage.getItem(LS_HIST) || "[]") || []; } catch(e){ state.hist = []; }
   if (state.hist.length > 40) state.hist = state.hist.slice(-40);
 
+  var dl = $("modelList");
   MODELS.forEach(function(m){
     var o = document.createElement("option");
-    o.value = m.id; o.textContent = m.name;
-    if (m.id === state.model) o.selected = true;
-    modelSel.appendChild(o);
+    o.value = m.id; o.label = m.name;
+    dl.appendChild(o);
   });
   if (!MODELS.some(function(m){return m.id===state.model;})) state.model = MODELS[0].id;
+  modelSel.value = state.model;
 
   /* ---------- 极简 markdown ---------- */
   function esc(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
@@ -385,7 +395,7 @@
       return {role:m.role, content:m.content};
     });
 
-    fetch("https://openrouter.ai/api/v1/chat/completions", {
+    fetch(state.base.replace(/\/+$/,"") + "/chat/completions", {
       method:"POST",
       headers:{
         "Authorization":"Bearer " + state.key,
@@ -393,7 +403,7 @@
         "HTTP-Referer":"https://kitanotsubaki001.github.io/gemini.html",
         "X-Title":"Gemini Chat"
       },
-      body: JSON.stringify({ model: state.model, messages: msgs, stream: true })
+      body: JSON.stringify({ model: (modelSel.value.trim() || state.model), messages: msgs, stream: true })
     }).then(function(res){
       if (!res.ok){
         return res.text().then(function(t){
@@ -446,13 +456,19 @@
   }
 
   /* ---------- 设置 / 清空 ---------- */
-  $("btnKey").onclick = function(){ $("keyInput").value = state.key; keyMask.classList.add("on"); };
+  $("btnKey").onclick = function(){
+    $("keyInput").value = state.key;
+    $("baseInput").value = (state.base && state.base !== DEFAULT_BASE) ? state.base : "";
+    keyMask.classList.add("on");
+  };
   $("keyCancel").onclick = function(){ keyMask.classList.remove("on"); };
   keyMask.onclick = function(e){ if (e.target === keyMask) keyMask.classList.remove("on"); };
   $("keySave").onclick = function(){
-    var v = $("keyInput").value.trim();
-    if (!v){ return; }
-    state.key = v; localStorage.setItem(LS_KEY, v);
+    var k = $("keyInput").value.trim();
+    var b = $("baseInput").value.trim();
+    if (!k){ return; }
+    state.key = k; localStorage.setItem(LS_KEY, k);
+    state.base = b || DEFAULT_BASE; localStorage.setItem(LS_BASE, state.base);
     keyMask.classList.remove("on");
   };
   $("keyInput").addEventListener("keydown", function(e){ if (e.key === "Enter") $("keySave").click(); });
